@@ -14,6 +14,7 @@ type MyItem = {
   status: "PENDING" | "AVAILABLE" | "NOT_AVAILABLE";
   price: string | null;
   claimedAt: string | null;
+  fulfilledAt: string | null;
   updatedAt: string;
 };
 
@@ -27,6 +28,7 @@ type MyOrder = {
 function statusLabel(item: MyItem): string {
   if (item.status === "PENDING") return "Still checking";
   if (item.status === "NOT_AVAILABLE") return "Not available";
+  if (item.fulfilledAt) return "Fulfilled — thanks!";
   const qty =
     item.quantityAvailable != null && item.quantityAvailable < item.quantityRequested
       ? `${item.quantityAvailable} of ${item.quantityRequested} available`
@@ -100,7 +102,7 @@ export function MyRequestsPageClient() {
               </div>
               <div>{statusLabel(item)}</div>
               <div>Last updated {new Date(item.updatedAt).toLocaleString()}</div>
-              {item.status === "AVAILABLE" && item.claimedAt && (
+              {item.status === "AVAILABLE" && !item.fulfilledAt && item.claimedAt && (
                 <div>
                   Claim by {new Date(new Date(item.claimedAt).getTime() + CLAIM_WINDOW_MS).toLocaleString()}
                 </div>

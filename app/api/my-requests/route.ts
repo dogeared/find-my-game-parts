@@ -21,7 +21,8 @@ export async function GET() {
     where: { requesterId: session.user.id },
     include: {
       game: { select: { id: true, title: true, bggId: true } },
-      items: { orderBy: { createdAt: "asc" } },
+      // archivedAt is admin-side filing; the buyer never needs to see it.
+      items: { orderBy: { createdAt: "asc" }, omit: { archivedAt: true } },
     },
     orderBy: { createdAt: "desc" },
   });

@@ -10,6 +10,9 @@ type PatchBody = {
   status?: "AVAILABLE" | "NOT_AVAILABLE";
   price?: string;
   quantityAvailable?: number;
+  // Filing only — never changes status or notifies the buyer.
+  archived?: boolean;
+  fulfilled?: boolean;
 };
 
 // Admin-only: triage a single line item within an order (set the
@@ -50,6 +53,31 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  // Only decided items can be archived; only available ones fulfilled.
+  if ((body.archived === true || body.fulfilled === true) && existing.status === "PENDING") {
+    return NextResponse.json({ error: "Respond to this item before archiving it" }, { status: 400 });
+  }
+  if (body.fulfilled === true && existing.status !== "AVAILABLE") {
+    return NextResponse.json({ error: "Only available items can be fulfilled" }, { status: 400 });
+  }
+
+  // Unarchiving clears both flags. An unarchived available item gets a
+  // fresh claim window; otherwise an old claim would expire on the next
+  // load and drop the item, price and all, straight back into "new".
+  const now = new Date();
+  const filing =
+    body.fulfilled === true
+      ? { fulfilledAt: now, archivedAt: existing.archivedAt ?? now }
+      : body.archived === true
+        ? { archivedAt: now }
+        : body.archived === false
+          ? {
+              archivedAt: null,
+              fulfilledAt: null,
+              ...(existing.status === "AVAILABLE" ? { claimedAt: now } : {}),
+            }
+          : {};
+
   const quantityAvailable =
     body.status === "AVAILABLE"
       ? Math.min(
@@ -61,6 +89,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const updated = await prisma.partRequest.update({
     where: { id },
     data: {
+      ...filing,
       ...(body.criticalityTag ? { criticalityTag: body.criticalityTag } : {}),
       ...(body.status === "AVAILABLE"
         ? { status: "AVAILABLE", price: body.price ?? null, quantityAvailable, claimedAt: new Date() }

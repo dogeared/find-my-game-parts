@@ -6,6 +6,7 @@ import { GameSearchField } from "@/components/GameSearchField";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { bggGameUrl, isValidBggId } from "@/lib/bgg";
 import { formatExtendedPrice } from "@/lib/pricing";
+import { triageCategory, type TriageCategory } from "@/lib/triage";
 
 type Game = { id: string; title: string; bggId: string | null; inStock: boolean };
 type Tab = "inventory" | "requests" | "about" | "email-footer";
@@ -18,7 +19,8 @@ export function AdminPageClient() {
   if (!session?.user?.isAdmin) return <main className="panel">Admin access required.</main>;
 
   return (
-    <main className="panel">
+    // Triage is two columns on desktop, so that tab gets a wider panel.
+    <main className={`panel ${tab === "requests" ? "panel-wide" : ""}`}>
       <div className="tabs">
         <button
           className={`tab ${tab === "inventory" ? "tab-active" : ""}`}
@@ -142,6 +144,8 @@ type AdminItem = {
   criticalityTag: "UNSET" | "UNIQUE" | "FUNGIBLE";
   status: "PENDING" | "AVAILABLE" | "NOT_AVAILABLE";
   price: string | null;
+  archivedAt: string | null;
+  fulfilledAt: string | null;
   createdAt: string;
 };
 
@@ -155,6 +159,37 @@ type AdminOrder = {
 };
 
 type AvailabilityDraft = { price: string; quantityAvailable: number };
+
+// The four colors: both archived sections share one, since "archived" is
+// the thing to notice about them, not the original answer.
+type TriageColor = "new" | "available" | "not-available" | "archived";
+
+const SECTIONS: Record<TriageCategory, { title: string; color: TriageColor; empty: string }> = {
+  new: { title: "New — needs a response", color: "new", empty: "Nothing waiting. Nice." },
+  available: { title: "Responded — available", color: "available", empty: "No open available items." },
+  "available-archived": {
+    title: "Archived — available & fulfilled",
+    color: "archived",
+    empty: "Nothing archived yet.",
+  },
+  "not-available": {
+    title: "Responded — not available",
+    color: "not-available",
+    empty: "No open not-available items.",
+  },
+  "not-available-archived": {
+    title: "Archived — not available",
+    color: "archived",
+    empty: "Nothing archived yet.",
+  },
+};
+
+type GameGroup = {
+  gameId: string;
+  title: string;
+  bggId: string | null;
+  orders: Array<{ order: AdminOrder; items: AdminItem[] }>;
+};
 
 function RequestsTab() {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
@@ -172,6 +207,7 @@ function RequestsTab() {
   // the automatic send that fires once an order's last item is decided —
   // persists until overwritten by the next notify action on that order.
   const [notifyFeedback, setNotifyFeedback] = useState<Record<string, string>>({});
+  const [filingError, setFilingError] = useState<string | null>(null);
 
   function draftFor(item: AdminItem): AvailabilityDraft {
     return drafts[item.id] ?? { price: "", quantityAvailable: item.quantityRequested };
@@ -232,6 +268,23 @@ function RequestsTab() {
     });
   }
 
+  // Archive / unarchive / fulfil one or more items. Filing never changes
+  // status or emails the buyer.
+  async function file(ids: string[], body: { archived?: boolean; fulfilled?: boolean }) {
+    setFilingError(null);
+    const results = await Promise.all(
+      ids.map((id) =>
+        fetch(`/api/admin/requests/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      )
+    );
+    if (results.some((r) => !r.ok)) setFilingError("Some items couldn't be updated — try again.");
+    loadOrders();
+  }
+
   async function sendNotification(orderId: string) {
     const res = await fetch(`/api/admin/orders/${orderId}/notify`, { method: "POST" });
     const data = res.ok ? await res.json() : { sent: false };
@@ -243,14 +296,208 @@ function RequestsTab() {
 
   // Grouped by game, in the order the API already returns (gameId asc, then
   // createdAt asc) — no automatic part-bucket grouping (office-hours R3-1);
-  // the admin reads this chronologically and uses judgment.
-  const byGame = orders.reduce<
-    Record<string, { title: string; bggId: string | null; orders: AdminOrder[] }>
-  >((acc, order) => {
-    acc[order.gameId] ??= { title: order.game.title, bggId: order.game.bggId, orders: [] };
-    acc[order.gameId].orders.push(order);
-    return acc;
-  }, {});
+  // the admin reads this chronologically and uses judgment. Each section
+  // shows only that section's items, so a mixed order can appear in more
+  // than one column.
+  function groupsFor(category: TriageCategory): GameGroup[] {
+    const groups: GameGroup[] = [];
+    for (const order of orders) {
+      const items = order.items.filter((item) => triageCategory(item) === category);
+      if (items.length === 0) continue;
+      let group = groups.find((g) => g.gameId === order.gameId);
+      if (!group) {
+        group = { gameId: order.gameId, title: order.game.title, bggId: order.game.bggId, orders: [] };
+        groups.push(group);
+      }
+      group.orders.push({ order, items });
+    }
+    return groups;
+  }
+
+  function countFor(category: TriageCategory): number {
+    return orders.reduce(
+      (n, order) => n + order.items.filter((item) => triageCategory(item) === category).length,
+      0
+    );
+  }
+
+  function renderItem(item: AdminItem, orderId: string, category: TriageCategory) {
+    const color = SECTIONS[category].color;
+    const chip =
+      category === "new"
+        ? "New"
+        : item.fulfilledAt
+          ? "Fulfilled"
+          : item.archivedAt
+            ? "Archived"
+            : item.status === "AVAILABLE"
+              ? "Available"
+              : "Not available";
+    const filedOn = item.fulfilledAt ?? item.archivedAt;
+
+    return (
+      <div key={item.id} className={`triage-item triage--${color}`}>
+        <div>
+          <span className="triage-chip">{chip}</span> <b>{item.partDescription}</b> (qty{" "}
+          {item.quantityRequested})
+          {item.editionNote && <span> — {item.editionNote}</span>}
+          {item.maxPrice && <span> — up to ${item.maxPrice}</span>}
+        </div>
+        {item.status === "AVAILABLE" && item.quantityAvailable != null && (
+          <div>
+            {item.quantityAvailable} of {item.quantityRequested} available
+            {formatExtendedPrice(item.price, item.quantityAvailable) && (
+              <> — {formatExtendedPrice(item.price, item.quantityAvailable)}</>
+            )}
+          </div>
+        )}
+        {filedOn && (
+          <div className="triage-meta">
+            {item.fulfilledAt ? "Fulfilled" : "Archived"} {new Date(filedOn).toLocaleDateString()}
+            {item.status === "NOT_AVAILABLE" && " — was not available"}
+          </div>
+        )}
+        <div>
+          <label>
+            Criticality:{" "}
+            <select
+              value={item.criticalityTag}
+              onChange={(e) => patchItem(item.id, { criticalityTag: e.target.value })}
+            >
+              <option value="UNSET">Unset</option>
+              <option value="UNIQUE">Unique</option>
+              <option value="FUNGIBLE">Fungible</option>
+            </select>
+          </label>
+        </div>
+        {category === "new" && (
+          <div>
+            <label>
+              Price per item:{" "}
+              <input
+                type="text"
+                value={draftFor(item).price}
+                onChange={(e) => updateDraft(item, { price: e.target.value })}
+                placeholder="$2"
+              />
+            </label>{" "}
+            {item.quantityRequested > 1 && (
+              <label>
+                Qty available (of {item.quantityRequested}):{" "}
+                <input
+                  type="number"
+                  min={1}
+                  max={item.quantityRequested}
+                  value={draftFor(item).quantityAvailable}
+                  onChange={(e) => updateDraft(item, { quantityAvailable: Number(e.target.value) })}
+                />
+              </label>
+            )}
+            <div className="triage-actions">
+              <button
+                className="btn-ghost"
+                onClick={() => markAvailable(item, orderId)}
+                disabled={!draftFor(item).price.trim()}
+              >
+                Mark available
+              </button>
+              <button className="btn-ghost" onClick={() => markNotAvailable(item.id, orderId)}>
+                Mark not available
+              </button>
+            </div>
+          </div>
+        )}
+        {category === "available" && (
+          <div className="triage-actions">
+            <button className="btn-ghost" onClick={() => file([item.id], { fulfilled: true })}>
+              Mark fulfilled
+            </button>
+            <button className="btn-ghost" onClick={() => file([item.id], { archived: true })}>
+              Archive
+            </button>
+          </div>
+        )}
+        {category === "not-available" && (
+          <div className="triage-actions">
+            <button className="btn-ghost" onClick={() => file([item.id], { archived: true })}>
+              Archive
+            </button>
+          </div>
+        )}
+        {(category === "available-archived" || category === "not-available-archived") && (
+          <div className="triage-actions">
+            <button className="btn-ghost" onClick={() => file([item.id], { archived: false })}>
+              Unarchive
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function renderSection(category: TriageCategory, collapsible = false) {
+    const { title, color, empty } = SECTIONS[category];
+    const groups = groupsFor(category);
+    const archivable = category === "available" || category === "not-available";
+    const head = (
+      <>
+        {title} <span className="triage-count">{countFor(category)}</span>
+      </>
+    );
+
+    const body =
+      groups.length === 0 ? (
+        <p className="triage-empty">{empty}</p>
+      ) : (
+        groups.map((group) => (
+          <div key={group.gameId} className="triage-game">
+            <h4>
+              {group.title}
+              {isValidBggId(group.bggId) && (
+                <>
+                  {" "}
+                  <a href={bggGameUrl(group.bggId)} target="_blank" rel="noopener noreferrer">
+                    (BGG #{group.bggId})
+                  </a>
+                </>
+              )}
+            </h4>
+            {group.orders.map(({ order, items }) => (
+              <div key={order.id} className="triage-order">
+                <div className="triage-order-head">
+                  {order.requester.email} — {new Date(order.createdAt).toLocaleString()}{" "}
+                  <button className="btn-ghost btn-small" onClick={() => sendNotification(order.id)}>
+                    Send notification
+                  </button>
+                  {archivable && items.length > 1 && (
+                    <button
+                      className="btn-ghost btn-small"
+                      onClick={() => file(items.map((i) => i.id), { archived: true })}
+                    >
+                      Archive all {items.length}
+                    </button>
+                  )}
+                  {notifyFeedback[order.id] && <span> — {notifyFeedback[order.id]}</span>}
+                </div>
+                {items.map((item) => renderItem(item, order.id, category))}
+              </div>
+            ))}
+          </div>
+        ))
+      );
+
+    return collapsible ? (
+      <details className={`triage-section triage--${color}`}>
+        <summary className="triage-section-head">{head}</summary>
+        {body}
+      </details>
+    ) : (
+      <section className={`triage-section triage--${color}`}>
+        <h3 className="triage-section-head">{head}</h3>
+        {body}
+      </section>
+    );
+  }
 
   return (
     <>
@@ -276,103 +523,19 @@ function RequestsTab() {
         </div>
       )}
 
-      {Object.entries(byGame).map(([gameId, { title, bggId, orders: gameOrders }]) => (
-        <div key={gameId} className="panel">
-          <h3>
-            {title}
-            {isValidBggId(bggId) && (
-              <>
-                {" "}
-                <a href={bggGameUrl(bggId)} target="_blank" rel="noopener noreferrer">
-                  (BGG #{bggId})
-                </a>
-              </>
-            )}
-          </h3>
-          {gameOrders.map((order) => (
-            <div key={order.id} className="game-row game-row--stacked">
-              <div>
-                {order.requester.email} — {new Date(order.createdAt).toLocaleString()}{" "}
-                <button className="btn-ghost" onClick={() => sendNotification(order.id)}>
-                  Send notification
-                </button>
-                {notifyFeedback[order.id] && <span> — {notifyFeedback[order.id]}</span>}
-              </div>
-              {order.items.map((item) => (
-                <div key={item.id} className="panel panel-dashed">
-                  <div>
-                    <b>{item.partDescription}</b> (qty {item.quantityRequested})
-                    {item.editionNote && <span> — {item.editionNote}</span>}
-                    {item.maxPrice && <span> — up to ${item.maxPrice}</span>}
-                  </div>
-                  <div>
-                    status: {item.status}
-                    {item.status === "AVAILABLE" && item.quantityAvailable != null && (
-                      <span>
-                        {" "}
-                        — {item.quantityAvailable} of {item.quantityRequested} available
-                        {formatExtendedPrice(item.price, item.quantityAvailable) && (
-                          <> — {formatExtendedPrice(item.price, item.quantityAvailable)}</>
-                        )}
-                      </span>
-                    )}
-                  </div>
-                  <div>
-                    <label>
-                      Criticality:{" "}
-                      <select
-                        value={item.criticalityTag}
-                        onChange={(e) => patchItem(item.id, { criticalityTag: e.target.value })}
-                      >
-                        <option value="UNSET">Unset</option>
-                        <option value="UNIQUE">Unique</option>
-                        <option value="FUNGIBLE">Fungible</option>
-                      </select>
-                    </label>
-                  </div>
-                  {item.status === "PENDING" && (
-                    <div>
-                      <label>
-                        Price per item:{" "}
-                        <input
-                          type="text"
-                          value={draftFor(item).price}
-                          onChange={(e) => updateDraft(item, { price: e.target.value })}
-                          placeholder="$2"
-                        />
-                      </label>{" "}
-                      {item.quantityRequested > 1 && (
-                        <label>
-                          Qty available (of {item.quantityRequested}):{" "}
-                          <input
-                            type="number"
-                            min={1}
-                            max={item.quantityRequested}
-                            value={draftFor(item).quantityAvailable}
-                            onChange={(e) => updateDraft(item, { quantityAvailable: Number(e.target.value) })}
-                          />
-                        </label>
-                      )}
-                      <div>
-                        <button
-                          className="btn-ghost"
-                          onClick={() => markAvailable(item, order.id)}
-                          disabled={!draftFor(item).price.trim()}
-                        >
-                          Mark available
-                        </button>
-                        <button className="btn-ghost" onClick={() => markNotAvailable(item.id, order.id)}>
-                          Mark not available
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          ))}
+      {filingError && <p className="error-text">{filingError}</p>}
+
+      <div className="triage-grid">
+        <div className="triage-column">
+          {renderSection("new")}
+          {renderSection("available")}
+          {renderSection("available-archived", true)}
         </div>
-      ))}
+        <div className="triage-column">
+          {renderSection("not-available")}
+          {renderSection("not-available-archived", true)}
+        </div>
+      </div>
     </>
   );
 }
