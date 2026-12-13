@@ -106,6 +106,10 @@ model PartRequest {
   archivedAt        DateTime?
   // Paid for and delivered. Marking fulfilled also archives the item.
   fulfilledAt       DateTime?
+  // When the buyer was last emailed about this item's current status.
+  // Cleared on every status change, so a flip after notifying shows up
+  // as "not notified" until the admin sends a fresh notification.
+  notifiedAt        DateTime?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt // last status change — shown to the buyer on /my-requests
 

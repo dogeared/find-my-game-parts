@@ -489,3 +489,26 @@ details[open] > summary.triage-section-head {
   padding: 4px 8px;
   box-shadow: 2px 2px 0 var(--border);
 }
+
+/* Per-item "has the buyer been emailed about this status?" badge. Cleared
+   whenever the status changes after a send, so a flip stands out. */
+.notify-badge {
+  display: inline-block;
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border: 2px solid var(--border);
+}
+
+.notify-badge--sent {
+  background: var(--bg);
+  opacity: 0.85;
+}
+
+.notify-badge--unsent {
+  border-style: dashed;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg));
+  font-weight: bold;
+}

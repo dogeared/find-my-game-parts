@@ -146,6 +146,7 @@ type AdminItem = {
   price: string | null;
   archivedAt: string | null;
   fulfilledAt: string | null;
+  notifiedAt: string | null;
   createdAt: string;
 };
 
@@ -292,6 +293,8 @@ function RequestsTab() {
       ...prev,
       [orderId]: data.sent ? "Notification sent." : "Notification failed to send.",
     }));
+    // Refresh so each item's notified badge reflects the send.
+    if (data.sent) loadOrders();
   }
 
   // Grouped by game, in the order the API already returns (gameId asc, then
@@ -343,6 +346,17 @@ function RequestsTab() {
           {item.editionNote && <span> — {item.editionNote}</span>}
           {item.maxPrice && <span> — up to ${item.maxPrice}</span>}
         </div>
+        {item.status !== "PENDING" && (
+          <div>
+            {item.notifiedAt ? (
+              <span className="notify-badge notify-badge--sent">
+                ✓ Buyer notified {new Date(item.notifiedAt).toLocaleDateString()}
+              </span>
+            ) : (
+              <span className="notify-badge notify-badge--unsent">✗ Buyer not notified of this status</span>
+            )}
+          </div>
+        )}
         {item.status === "AVAILABLE" && item.quantityAvailable != null && (
           <div>
             {item.quantityAvailable} of {item.quantityRequested} available
@@ -370,7 +384,9 @@ function RequestsTab() {
             </select>
           </label>
         </div>
-        {category === "new" && (
+        {/* A decided item can be flipped either way; that never emails
+            the buyer (it clears the notified badge instead). */}
+        {(category === "new" || category === "not-available") && (
           <div>
             <label>
               Price per item:{" "}
@@ -393,24 +409,29 @@ function RequestsTab() {
                 />
               </label>
             )}
-            <div className="triage-actions">
-              <button
-                className="btn-ghost"
-                onClick={() => markAvailable(item, orderId)}
-                disabled={!draftFor(item).price.trim()}
-              >
-                Mark available
-              </button>
-              <button className="btn-ghost" onClick={() => markNotAvailable(item.id, orderId)}>
-                Mark not available
-              </button>
-            </div>
+          </div>
+        )}
+        {category === "new" && (
+          <div className="triage-actions">
+            <button
+              className="btn-ghost"
+              onClick={() => markAvailable(item, orderId)}
+              disabled={!draftFor(item).price.trim()}
+            >
+              Mark available
+            </button>
+            <button className="btn-ghost" onClick={() => markNotAvailable(item.id, orderId)}>
+              Mark not available
+            </button>
           </div>
         )}
         {category === "available" && (
           <div className="triage-actions">
             <button className="btn-ghost" onClick={() => file([item.id], { fulfilled: true })}>
               Mark fulfilled
+            </button>
+            <button className="btn-ghost" onClick={() => markNotAvailable(item.id, orderId)}>
+              Mark not available
             </button>
             <button className="btn-ghost" onClick={() => file([item.id], { archived: true })}>
               Archive
@@ -419,6 +440,13 @@ function RequestsTab() {
         )}
         {category === "not-available" && (
           <div className="triage-actions">
+            <button
+              className="btn-ghost"
+              onClick={() => markAvailable(item, orderId)}
+              disabled={!draftFor(item).price.trim()}
+            >
+              Mark available
+            </button>
             <button className="btn-ghost" onClick={() => file([item.id], { archived: true })}>
               Archive
             </button>
