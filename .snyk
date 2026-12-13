@@ -1,0 +1,22 @@
+# Snyk (https://snyk.io) policy file
+version: v1.25.0
+ignore:
+  SNYK-JS-NEXTAUTH-23786810:
+    - '*':
+        reason: >-
+          Affects only next-auth's withAuth middleware (startsWith prefix
+          check). This app never uses withAuth or next-auth/middleware; every
+          protected route checks getServerSession itself. No fixed 4.x release
+          exists. Revisit when next-auth ships a fix or we move to v5.
+        expires: 2027-03-13T00:00:00.000Z
+        created: 2026-12-13T00:00:00.000Z
+  SNYK-JS-PGPROTOCOL-23400642:
+    - '*':
+        reason: >-
+          Needs an attacker-influenced Postgres connection parameter (NUL byte
+          in database/application_name/options). This app's only connection is
+          lib/prisma.ts, built from the DATABASE_URL env var; no request data
+          reaches connection parameters. No fixed pg-protocol release exists.
+        expires: 2027-03-13T00:00:00.000Z
+        created: 2026-12-13T00:00:00.000Z
+patch: {}
