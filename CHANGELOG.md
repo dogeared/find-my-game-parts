@@ -5,6 +5,33 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.10.0] - 2026-12-13
+
+### Added
+- Admin triage is now two columns on desktop. The left column holds new
+  requests, then responded and available ones, then archived available
+  ones. The right column holds not-available ones, then archived
+  not-available ones. Each category has its own color in every theme. On
+  phones the columns stack.
+- Admins can archive responded items, mark available items fulfilled (paid
+  for and delivered), and unarchive either. The archived sections can be
+  collapsed. Archived and fulfilled items no longer drop back into "new"
+  when their claim window runs out.
+- An item that already has an answer can be switched between available and
+  not available. Only an item's first answer can trigger the automatic
+  email to the buyer.
+- Every answered item shows whether the buyer has been notified of its
+  current status. Changing the status clears it, so the admin can tell the
+  buyer hasn't heard yet. Existing data is assumed notified if its order
+  was fully answered.
+- Buyers see "Fulfilled — thanks!" on delivered items in My Requests and in
+  order emails, which never ask them to pay for a delivered item again.
+
+### Changed
+- Marking an item not available now also clears its old price.
+- Buyers see "Claim window closed" instead of a past "Claim by" date.
+- The admin tabs wrap on narrow phones instead of scrolling sideways.
+
 ## [1.9.1] - 2026-11-10
 
 ### Changed
