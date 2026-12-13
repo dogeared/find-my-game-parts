@@ -42,6 +42,8 @@ export type OrderEmailItem = {
   status: "PENDING" | "AVAILABLE" | "NOT_AVAILABLE";
   quantityAvailable?: number | null;
   price?: string | null;
+  // Paid for and delivered: never "available" again in a buyer email.
+  fulfilled?: boolean;
 };
 
 export async function sendOrderResponseEmail(params: {
@@ -54,7 +56,8 @@ export async function sendOrderResponseEmail(params: {
     return { sent: false };
   }
 
-  const decided = params.items.filter((item) => item.status !== "PENDING");
+  // Fulfilled items are done: listed, but never counted as claimable.
+  const decided = params.items.filter((item) => item.status !== "PENDING" && !item.fulfilled);
   const allAvailable = decided.length > 0 && decided.every((item) => item.status === "AVAILABLE");
   const anyAvailable = decided.some((item) => item.status === "AVAILABLE");
 
@@ -65,6 +68,9 @@ export async function sendOrderResponseEmail(params: {
       : `Update on your request for ${params.gameTitle}`;
 
   const lines = params.items.map((item) => {
+    if (item.fulfilled) {
+      return `- ${item.partDescription} (qty ${item.quantityRequested}): fulfilled — thanks!`;
+    }
     if (item.status === "PENDING") {
       return `- ${item.partDescription} (qty ${item.quantityRequested}): still checking`;
     }

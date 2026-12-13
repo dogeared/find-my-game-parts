@@ -100,6 +100,26 @@ describe("sendOrderResponseEmail", () => {
     expect(message.TextPart).toContain("I'll keep the rest of your request on file");
   });
 
+  // Regression: fulfilled items were emailed as "available — $X" with a payment prompt
+  // Found by /ship on 2026-12-13 (red-team review)
+  // Value: protects=a delivered item is never offered for payment again in the order email; fails_when=fulfilled items count as available or keep their price line; why_new=no case had a fulfilled item; seam=none; no_claim=Mailjet delivery (mocked client; unit only)
+  it("lists fulfilled items as done, without a price or payment prompt", async () => {
+    await sendOrderResponseEmail({
+      to: "buyer@example.com",
+      gameTitle: "Wingspan",
+      items: [
+        { partDescription: "Egg tokens", quantityRequested: 2, status: "AVAILABLE", quantityAvailable: 2, price: "1.00", fulfilled: true },
+        { partDescription: "Dice tower", quantityRequested: 1, status: "NOT_AVAILABLE" },
+      ],
+    });
+
+    const message = messageFrom(0);
+    expect(message.TextPart).toContain("Egg tokens (qty 2): fulfilled — thanks!");
+    expect(message.TextPart).not.toContain("$2.00");
+    expect(message.TextPart).not.toContain("arrange payment");
+    expect(message.Subject).not.toContain("available");
+  });
+
   it("shows still-pending items alongside decided ones", async () => {
     await sendOrderResponseEmail({
       to: "buyer@example.com",

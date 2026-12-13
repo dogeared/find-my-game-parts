@@ -37,10 +37,19 @@ function statusLabel(item: MyItem): string {
   return price ? `${qty} — ${price}` : qty;
 }
 
+// Archived claims skip the expiry sweep, so the deadline can be in the
+// past while the item still reads "Available".
+function ClaimDeadline({ claimedAt, now }: { claimedAt: string; now: number }) {
+  const deadline = new Date(claimedAt).getTime() + CLAIM_WINDOW_MS;
+  return <div>{deadline > now ? `Claim by ${new Date(deadline).toLocaleString()}` : "Claim window closed"}</div>;
+}
+
 export function MyRequestsPageClient() {
   const { data: session, status } = useSession();
   const [orders, setOrders] = useState<MyOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  // When the statuses were fetched; claim deadlines are judged against it.
+  const [loadedAt, setLoadedAt] = useState(0);
 
   useEffect(() => {
     if (!session) return;
@@ -49,6 +58,7 @@ export function MyRequestsPageClient() {
       if (res.ok) {
         const data = await res.json();
         setOrders(data.orders ?? []);
+        setLoadedAt(Date.now());
       }
       setLoading(false);
     })();
@@ -103,9 +113,7 @@ export function MyRequestsPageClient() {
               <div>{statusLabel(item)}</div>
               <div>Last updated {new Date(item.updatedAt).toLocaleString()}</div>
               {item.status === "AVAILABLE" && !item.fulfilledAt && item.claimedAt && (
-                <div>
-                  Claim by {new Date(new Date(item.claimedAt).getTime() + CLAIM_WINDOW_MS).toLocaleString()}
-                </div>
+                <ClaimDeadline claimedAt={item.claimedAt} now={loadedAt} />
               )}
             </div>
           ))}
