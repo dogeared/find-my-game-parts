@@ -5,6 +5,46 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.10.0] - 2026-12-13
+
+### Added
+- Admin triage is now two columns on desktop. The left column holds new
+  requests, then responded and available ones, then archived available
+  ones. The right column holds not-available ones, then archived
+  not-available ones. Each category has its own color in every theme. On
+  phones the columns stack.
+- Admins can archive responded items, mark available items fulfilled (paid
+  for and delivered), and unarchive either. The archived sections can be
+  collapsed. Archived and fulfilled items no longer drop back into "new"
+  when their claim window runs out.
+- An item that already has an answer can be switched between available and
+  not available. Only an item's first answer can trigger the automatic
+  email to the buyer.
+- Every answered item shows whether the buyer has been notified of its
+  current status. Changing the status clears it, so the admin can tell the
+  buyer hasn't heard yet. Existing data is assumed notified if its order
+  was fully answered.
+- Buyers see "Fulfilled — thanks!" on delivered items in My Requests and in
+  order emails, which never ask them to pay for a delivered item again.
+
+### Changed
+- Marking an item not available now also clears its old price.
+- Buyers see "Claim window closed" instead of a past "Claim by" date.
+- The admin tabs wrap on narrow phones instead of scrolling sideways.
+
+### Security
+- Buyer emails now go straight to Mailjet's v3.1 send API with `fetch`
+  instead of the `node-mailjet` SDK. The SDK bundles its own copy of
+  axios 1.12.2, which carries three High and one Medium advisory and
+  can't be patched with an npm override. Removing it removes that axios.
+  A send also now counts as failed when Mailjet rejects the message
+  (bad keys, rejected sender), not only when the request errors, and it
+  times out after 15 seconds. Same `MJ_APIKEY_PUBLIC` and
+  `MJ_APIKEY_PRIVATE` env vars; no deploy change.
+- Two Medium advisories with no fixed release that this app can't reach
+  (next-auth's `withAuth` middleware, pg-protocol connection parameters)
+  are ignored in `.snyk` until 2027-03-13, with the reason recorded.
+
 ## [1.9.1] - 2026-11-10
 
 ### Changed

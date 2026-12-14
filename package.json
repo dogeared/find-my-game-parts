@@ -1,6 +1,6 @@
 {
   "name": "find-my-game-parts",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "private": true,
   "license": "MIT",
   "scripts": {
@@ -19,7 +19,6 @@
     "@prisma/client": "7.10.1",
     "next": "16.4.5",
     "next-auth": "4.24.15",
-    "node-mailjet": "^6.0.11",
     "pg": "8.23.0",
     "rate-limiter-flexible": "11.2.1",
     "react": "19.3.0",

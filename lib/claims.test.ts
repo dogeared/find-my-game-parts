@@ -28,7 +28,12 @@ describe("expireStaleClaims", () => {
 
     expect(count).toBe(2);
     expect(findMany).toHaveBeenCalledWith({
-      where: { status: "AVAILABLE", claimedAt: { lt: expect.any(Date) } },
+      where: {
+        status: "AVAILABLE",
+        claimedAt: { lt: expect.any(Date) },
+        archivedAt: null,
+        fulfilledAt: null,
+      },
     });
     expect(update).toHaveBeenCalledTimes(2);
     expect(update).toHaveBeenCalledWith({

@@ -10,6 +10,9 @@ type PatchBody = {
   status?: "AVAILABLE" | "NOT_AVAILABLE";
   price?: string;
   quantityAvailable?: number;
+  // Filing only — never changes status or notifies the buyer.
+  archived?: boolean;
+  fulfilled?: boolean;
 };
 
 // Admin-only: triage a single line item within an order (set the
@@ -18,11 +21,13 @@ type PatchBody = {
 // (lib/claims.ts) for THIS item only — other items in the same order keep
 // their own independent status/clock.
 //
-// Notification: the buyer is emailed automatically only once every item in
-// the order has been decided (no PENDING items left) — not after every
-// single item, which would spam a multi-item order with one email per
-// decision. Before that point, the admin can still notify manually at any
-// time via POST /api/admin/orders/[orderId]/notify.
+// Notification: the buyer is emailed automatically only when an item's
+// FIRST decision (PENDING -> available/not available) leaves no PENDING
+// items in the order — not after every single item, which would spam a
+// multi-item order with one email per decision. Changing an already
+// decided item (available <-> not available) never emails automatically;
+// it clears that item's notifiedAt so the admin can see the buyer hasn't
+// been told, and can send POST /api/admin/orders/[orderId]/notify.
 //
 // Double-approve guard (Architecture Review AR-1 / D2): this does NOT
 // prevent a true simultaneous double-approval in two browser tabs — it
@@ -50,6 +55,32 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  // Only decided items can be archived; only available ones fulfilled.
+  if ((body.archived === true || body.fulfilled === true) && existing.status === "PENDING") {
+    return NextResponse.json({ error: "Respond to this item before archiving it" }, { status: 400 });
+  }
+  if (body.fulfilled === true && existing.status !== "AVAILABLE") {
+    return NextResponse.json({ error: "Only available items can be fulfilled" }, { status: 400 });
+  }
+
+  // Unarchiving clears both flags. An unarchived available item gets a
+  // fresh claim window; otherwise an old claim would expire on the next
+  // load and drop the item, price and all, straight back into "new". The
+  // buyer hasn't been told about that new window, so it's not "notified".
+  const now = new Date();
+  const filing =
+    body.fulfilled === true
+      ? { fulfilledAt: now, archivedAt: existing.archivedAt ?? now }
+      : body.archived === true
+        ? { archivedAt: now }
+        : body.archived === false
+          ? {
+              archivedAt: null,
+              fulfilledAt: null,
+              ...(existing.status === "AVAILABLE" ? { claimedAt: now, notifiedAt: null } : {}),
+            }
+          : {};
+
   const quantityAvailable =
     body.status === "AVAILABLE"
       ? Math.min(
@@ -61,11 +92,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const updated = await prisma.partRequest.update({
     where: { id },
     data: {
+      ...filing,
       ...(body.criticalityTag ? { criticalityTag: body.criticalityTag } : {}),
       ...(body.status === "AVAILABLE"
         ? { status: "AVAILABLE", price: body.price ?? null, quantityAvailable, claimedAt: new Date() }
         : {}),
-      ...(body.status === "NOT_AVAILABLE" ? { status: "NOT_AVAILABLE", quantityAvailable: 0 } : {}),
+      ...(body.status === "NOT_AVAILABLE"
+        ? { status: "NOT_AVAILABLE", quantityAvailable: 0, price: null, claimedAt: null }
+        : {}),
+      // Any status change makes the last notification stale.
+      ...(body.status ? { notifiedAt: null } : {}),
     },
   });
 
@@ -78,8 +114,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       select: { status: true },
     });
     const allDecided = orderItemStatuses.every((item) => item.status !== "PENDING");
+    const firstDecision = existing.status === "PENDING";
 
-    if (allDecided) {
+    if (firstDecision && allDecided) {
       const { sent } = await notifyOrder(existing.orderId);
       orderNotified = sent;
       if (!sent) {

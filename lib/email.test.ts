@@ -1,15 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// `request` stands in for global fetch: the module POSTs straight to
+// Mailjet's v3.1 send endpoint.
 const request = vi.fn();
 const findUniqueFooter = vi.fn();
+vi.stubGlobal("fetch", request);
 
-vi.mock("node-mailjet", () => ({
-  Client: class {
-    post(_endpoint: string, _opts: unknown) {
-      return { request: (...args: unknown[]) => request(...args) };
-    }
-  },
-}));
+function mailjetReply(status: number, body: unknown) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body };
+}
 
 vi.mock("./prisma", () => ({
   prisma: { emailFooter: { findUnique: (...args: unknown[]) => findUniqueFooter(...args) } },
@@ -20,13 +19,13 @@ process.env.MJ_APIKEY_PRIVATE = "test-private-key";
 const { sendOrderResponseEmail } = await import("./email");
 
 function messageFrom(call: number) {
-  return request.mock.calls[call][0].Messages[0];
+  return JSON.parse(request.mock.calls[call][1].body).Messages[0];
 }
 
 describe("sendOrderResponseEmail", () => {
   beforeEach(() => {
     request.mockReset();
-    request.mockResolvedValue({});
+    request.mockResolvedValue(mailjetReply(200, { Messages: [{ Status: "success" }] }));
     findUniqueFooter.mockReset();
     findUniqueFooter.mockResolvedValue(null);
   });
@@ -100,6 +99,26 @@ describe("sendOrderResponseEmail", () => {
     expect(message.TextPart).toContain("I'll keep the rest of your request on file");
   });
 
+  // Regression: fulfilled items were emailed as "available — $X" with a payment prompt
+  // Found by /ship on 2026-12-13 (red-team review)
+  // Value: protects=a delivered item is never offered for payment again in the order email; fails_when=fulfilled items count as available or keep their price line; why_new=no case had a fulfilled item; seam=none; no_claim=Mailjet delivery (mocked client; unit only)
+  it("lists fulfilled items as done, without a price or payment prompt", async () => {
+    await sendOrderResponseEmail({
+      to: "buyer@example.com",
+      gameTitle: "Wingspan",
+      items: [
+        { partDescription: "Egg tokens", quantityRequested: 2, status: "AVAILABLE", quantityAvailable: 2, price: "1.00", fulfilled: true },
+        { partDescription: "Dice tower", quantityRequested: 1, status: "NOT_AVAILABLE" },
+      ],
+    });
+
+    const message = messageFrom(0);
+    expect(message.TextPart).toContain("Egg tokens (qty 2): fulfilled — thanks!");
+    expect(message.TextPart).not.toContain("$2.00");
+    expect(message.TextPart).not.toContain("arrange payment");
+    expect(message.Subject).not.toContain("available");
+  });
+
   it("shows still-pending items alongside decided ones", async () => {
     await sendOrderResponseEmail({
       to: "buyer@example.com",
@@ -143,8 +162,79 @@ describe("sendOrderResponseEmail", () => {
     expect(message.TextPart.endsWith("Each claim holds for 5 days from now.")).toBe(true);
   });
 
-  it("returns sent:false and logs without calling Mailjet when the send request rejects", async () => {
-    request.mockRejectedValue(new Error("network error"));
+  it("POSTs to Mailjet's v3.1 send endpoint with Basic auth from the API keys", async () => {
+    await sendOrderResponseEmail({
+      to: "buyer@example.com",
+      gameTitle: "Fate of the Fellowship",
+      items: [
+        { partDescription: "Rohan Stealth card", quantityRequested: 1, status: "AVAILABLE", price: "5.00" },
+      ],
+    });
+
+    const [url, init] = request.mock.calls[0];
+    expect(url).toBe("https://api.mailjet.com/v3.1/send");
+    expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBe(
+      `Basic ${Buffer.from("test-public-key:test-private-key").toString("base64")}`,
+    );
+    expect(init.headers["Content-Type"]).toBe("application/json");
+    expect(messageFrom(0).To).toEqual([{ Email: "buyer@example.com" }]);
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("logs Mailjet error codes but never the buyer's address", async () => {
+    request.mockResolvedValue(
+      mailjetReply(400, {
+        Messages: [
+          {
+            Status: "error",
+            Errors: [{ ErrorCode: "mj-0013", ErrorIdentifier: "id-1", ErrorMessage: '"buyer@example.com" is an invalid email address.' }],
+          },
+        ],
+      }),
+    );
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await sendOrderResponseEmail({
+      to: "buyer@example.com",
+      gameTitle: "Fate of the Fellowship",
+      items: [
+        { partDescription: "Rohan Stealth card", quantityRequested: 1, status: "AVAILABLE", price: "5.00" },
+      ],
+    });
+
+    const logged = JSON.stringify(errorSpy.mock.calls);
+    expect(logged).toContain("mj-0013/id-1");
+    expect(logged).not.toContain("buyer@example.com");
+    errorSpy.mockRestore();
+  });
+
+  it.each([
+    ["an HTTP error (bad keys)", mailjetReply(401, { ErrorMessage: "API key authentication/authorization failure" })],
+    ["a per-message error status", mailjetReply(200, { Messages: [{ Status: "error" }] })],
+    ["a non-JSON body", { ok: false, status: 502, json: async () => { throw new SyntaxError("bad json"); } }],
+  ])("returns sent:false and logs when Mailjet answers with %s", async (_label, reply) => {
+    request.mockResolvedValue(reply);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { sent } = await sendOrderResponseEmail({
+      to: "buyer@example.com",
+      gameTitle: "Fate of the Fellowship",
+      items: [
+        { partDescription: "Rohan Stealth card", quantityRequested: 1, status: "AVAILABLE", price: "5.00" },
+      ],
+    });
+
+    expect(sent).toBe(false);
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it.each([
+    ["a network error", new Error("network error")],
+    ["the 15s timeout", new DOMException("The operation was aborted due to timeout", "TimeoutError")],
+  ])("returns sent:false and logs when the send request rejects with %s", async (_label, err) => {
+    request.mockRejectedValue(err);
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const { sent } = await sendOrderResponseEmail({

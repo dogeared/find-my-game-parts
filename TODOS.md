@@ -61,3 +61,25 @@
 **Effort:** M
 **Priority:** P4
 **Depends on:** The concierge MVP actually shipping and generating real request volume
+
+### Prisma schema drift on PartRequest.updatedAt
+
+**What:** `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma` against a freshly migrated DB emits `ALTER TABLE "PartRequest" ALTER COLUMN "updatedAt" DROP DEFAULT;`.
+
+**Why:** The next `prisma migrate dev` will fold that statement into whatever unrelated migration it generates. Better to land it deliberately as its own migration.
+
+**Context:** Found by /qa on feat/triage-columns-archive, 2026-12-10. Comes from `20260928170000_add_part_request_updated_at`, which added a DB default the schema doesn't declare.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Admin panel touches the screen edge on phones
+
+**What:** `.panel` has `margin: 24px auto` with no side margin, so on a ~390px screen its border sits flush against the viewport edge. Severity: low (cosmetic). Repro: open /admin at 390px wide.
+
+**Context:** Found by /qa on feat/triage-columns-archive, 2026-12-10. Pre-existing on every page that uses `.panel`.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None

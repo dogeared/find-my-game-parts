@@ -10,6 +10,11 @@
   --accent: #e2703a;
   --accent-2: #4d7c8a;
   --border: #2c2137;
+  /* Admin triage category colors (see .triage-- below) */
+  --cat-new: #d9822b;
+  --cat-available: #3d8b4f;
+  --cat-not-available: #b8404f;
+  --cat-archived: #8a8178;
 }
 
 [data-theme="arcade"] {
@@ -18,6 +23,11 @@
   --accent: #ff5da2;
   --accent-2: #4be3c8;
   --border: #f4f1ff;
+  /* Admin triage category colors (see .triage-- below) */
+  --cat-new: #ffb347;
+  --cat-available: #5ee67a;
+  --cat-not-available: #ff5d73;
+  --cat-archived: #8f89b0;
 }
 
 [data-theme="seafoam"] {
@@ -26,6 +36,11 @@
   --accent: #ff8a5c;
   --accent-2: #2a9d8f;
   --border: #123b34;
+  /* Admin triage category colors (see .triage-- below) */
+  --cat-new: #e07a2f;
+  --cat-available: #2f8f4e;
+  --cat-not-available: #c0392b;
+  --cat-archived: #7d8a86;
 }
 
 [data-theme="mono"] {
@@ -34,6 +49,11 @@
   --accent: #1a1a1a;
   --accent-2: #6b6b6b;
   --border: #1a1a1a;
+  /* Admin triage category colors (see .triage-- below) */
+  --cat-new: #1a1a1a;
+  --cat-available: #555555;
+  --cat-not-available: #8c8c8c;
+  --cat-archived: #c4c4c4;
 }
 
 [data-a11y="on"] {
@@ -42,6 +62,11 @@
   --accent: #ffe066;
   --accent-2: #66ffe0;
   --border: #ffffff;
+  /* Admin triage category colors (see .triage-- below) */
+  --cat-new: #ffe066;
+  --cat-available: #66ff8a;
+  --cat-not-available: #ff6680;
+  --cat-archived: #b0b0b0;
 }
 
 * {
@@ -268,6 +293,9 @@ a {
 
 .tabs {
   display: flex;
+  /* Four admin tabs are wider than a phone; wrap instead of scrolling
+     the whole page sideways. */
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 16px;
 }
@@ -320,4 +348,167 @@ a {
   font-size: 13px;
   letter-spacing: 0.5px;
   opacity: 0.8;
+}
+
+/* Admin Requests tab: two-column triage board. Wider than the usual
+   660px panel on desktop; stacks to one column on narrow screens. */
+.panel-wide {
+  max-width: 1280px;
+}
+
+.triage-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .triage-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.triage-column {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* Each category sets --cat; sections and items read it. Text stays
+   var(--ink) on a light tint so contrast holds in every theme, and the
+   chip label means color is never the only signal. */
+.triage--new {
+  --cat: var(--cat-new);
+}
+.triage--available {
+  --cat: var(--cat-available);
+}
+.triage--not-available {
+  --cat: var(--cat-not-available);
+}
+.triage--archived {
+  --cat: var(--cat-archived);
+}
+
+.triage-section {
+  border: 3px solid var(--border);
+  border-top: 8px solid var(--cat);
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--cat) 6%, var(--bg));
+}
+
+.triage-section-head {
+  margin: 0 0 10px;
+  font-size: 17px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+summary.triage-section-head {
+  cursor: pointer;
+  margin: 0;
+}
+
+details[open] > summary.triage-section-head {
+  margin-bottom: 10px;
+}
+
+.triage-count {
+  display: inline-block;
+  min-width: 2em;
+  padding: 0 6px;
+  text-align: center;
+  border: 2px solid var(--border);
+  background: color-mix(in srgb, var(--cat) 35%, var(--bg));
+}
+
+.triage-empty {
+  margin: 0;
+  opacity: 0.7;
+}
+
+.triage-game h4 {
+  margin: 14px 0 6px;
+}
+
+.triage-game:first-of-type h4 {
+  margin-top: 0;
+}
+
+.triage-order {
+  margin-bottom: 10px;
+}
+
+.triage-order-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.triage-item {
+  border: 2px solid var(--border);
+  border-left: 8px solid var(--cat);
+  background: color-mix(in srgb, var(--cat) 14%, var(--bg));
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.triage-chip {
+  display: inline-block;
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border: 2px solid var(--cat);
+  background: color-mix(in srgb, var(--cat) 35%, var(--bg));
+}
+
+.triage-meta {
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+.triage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.btn-small {
+  font-size: 12px;
+  padding: 4px 8px;
+  box-shadow: 2px 2px 0 var(--border);
+}
+
+/* Per-item "has the buyer been emailed about this status?" badge. Cleared
+   whenever the status changes after a send, so a flip stands out. */
+.notify-badge {
+  display: inline-block;
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border: 2px solid var(--border);
+}
+
+.notify-badge--sent {
+  background: var(--bg);
+  opacity: 0.85;
+}
+
+.notify-badge--unsent {
+  border-style: dashed;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg));
+  font-weight: bold;
 }

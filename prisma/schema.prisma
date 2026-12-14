@@ -100,6 +100,16 @@ model PartRequest {
   status            RequestStatus  @default(PENDING)
   price             Decimal?       @db.Decimal(10, 2) // set by admin when marking AVAILABLE
   claimedAt         DateTime? // when marked AVAILABLE; the 5-day claim window starts here
+  // Admin-only filing: a decided item moved out of the active triage
+  // columns (e.g. the buyer never followed up). Archived and fulfilled
+  // items are skipped by the claim-expiry sweep (lib/claims.ts).
+  archivedAt        DateTime?
+  // Paid for and delivered. Marking fulfilled also archives the item.
+  fulfilledAt       DateTime?
+  // When the buyer was last emailed about this item's current status.
+  // Cleared on every status change, so a flip after notifying shows up
+  // as "not notified" until the admin sends a fresh notification.
+  notifiedAt        DateTime?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt // last status change — shown to the buyer on /my-requests
 

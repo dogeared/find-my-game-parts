@@ -9,7 +9,9 @@ export async function expireStaleClaims(): Promise<number> {
   const cutoff = new Date(Date.now() - CLAIM_WINDOW_MS);
 
   const expired = await prisma.partRequest.findMany({
-    where: { status: "AVAILABLE", claimedAt: { lt: cutoff } },
+    // Archived/fulfilled items are filed away on purpose; resetting them to
+    // PENDING would pull them back into the "new" triage column.
+    where: { status: "AVAILABLE", claimedAt: { lt: cutoff }, archivedAt: null, fulfilledAt: null },
   });
 
   for (const request of expired) {
