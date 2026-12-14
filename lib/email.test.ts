@@ -1,15 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// `request` stands in for global fetch: the module POSTs straight to
+// Mailjet's v3.1 send endpoint.
 const request = vi.fn();
 const findUniqueFooter = vi.fn();
+vi.stubGlobal("fetch", request);
 
-vi.mock("node-mailjet", () => ({
-  Client: class {
-    post(_endpoint: string, _opts: unknown) {
-      return { request: (...args: unknown[]) => request(...args) };
-    }
-  },
-}));
+function mailjetReply(status: number, body: unknown) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body };
+}
 
 vi.mock("./prisma", () => ({
   prisma: { emailFooter: { findUnique: (...args: unknown[]) => findUniqueFooter(...args) } },
@@ -20,13 +19,13 @@ process.env.MJ_APIKEY_PRIVATE = "test-private-key";
 const { sendOrderResponseEmail } = await import("./email");
 
 function messageFrom(call: number) {
-  return request.mock.calls[call][0].Messages[0];
+  return JSON.parse(request.mock.calls[call][1].body).Messages[0];
 }
 
 describe("sendOrderResponseEmail", () => {
   beforeEach(() => {
     request.mockReset();
-    request.mockResolvedValue({});
+    request.mockResolvedValue(mailjetReply(200, { Messages: [{ Status: "success" }] }));
     findUniqueFooter.mockReset();
     findUniqueFooter.mockResolvedValue(null);
   });
@@ -161,6 +160,46 @@ describe("sendOrderResponseEmail", () => {
 
     const message = messageFrom(0);
     expect(message.TextPart.endsWith("Each claim holds for 5 days from now.")).toBe(true);
+  });
+
+  it("POSTs to Mailjet's v3.1 send endpoint with Basic auth from the API keys", async () => {
+    await sendOrderResponseEmail({
+      to: "buyer@example.com",
+      gameTitle: "Fate of the Fellowship",
+      items: [
+        { partDescription: "Rohan Stealth card", quantityRequested: 1, status: "AVAILABLE", price: "5.00" },
+      ],
+    });
+
+    const [url, init] = request.mock.calls[0];
+    expect(url).toBe("https://api.mailjet.com/v3.1/send");
+    expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBe(
+      `Basic ${Buffer.from("test-public-key:test-private-key").toString("base64")}`,
+    );
+    expect(init.headers["Content-Type"]).toBe("application/json");
+    expect(messageFrom(0).To).toEqual([{ Email: "buyer@example.com" }]);
+  });
+
+  it.each([
+    ["an HTTP error (bad keys)", mailjetReply(401, { ErrorMessage: "API key authentication/authorization failure" })],
+    ["a per-message error status", mailjetReply(200, { Messages: [{ Status: "error" }] })],
+    ["a non-JSON body", { ok: false, status: 502, json: async () => { throw new SyntaxError("bad json"); } }],
+  ])("returns sent:false and logs when Mailjet answers with %s", async (_label, reply) => {
+    request.mockResolvedValue(reply);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { sent } = await sendOrderResponseEmail({
+      to: "buyer@example.com",
+      gameTitle: "Fate of the Fellowship",
+      items: [
+        { partDescription: "Rohan Stealth card", quantityRequested: 1, status: "AVAILABLE", price: "5.00" },
+      ],
+    });
+
+    expect(sent).toBe(false);
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 
   it("returns sent:false and logs without calling Mailjet when the send request rejects", async () => {

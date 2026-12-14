@@ -9,7 +9,6 @@
 // again after each per-item triage action, so the buyer always sees the
 // order's full current picture (not just what just changed).
 
-import { Client, type SendEmailV3_1 } from "node-mailjet";
 import { prisma } from "@/lib/prisma";
 import { formatExtendedPrice } from "@/lib/pricing";
 
@@ -26,9 +25,15 @@ async function getFooterText(): Promise<string> {
 // Same provider Keycloak already sends through for this domain (SMTP,
 // keycloak/setup-realm.sh) — consolidating here avoids a second
 // domain-verification/deliverability setup for one extra service.
-const mailjet =
+//
+// Called with fetch rather than the node-mailjet SDK: the SDK ships its
+// own bundled copy of an old axios that dependency scanners can't see or
+// patch, and this app only ever needs this one endpoint.
+const MAILJET_SEND_URL = "https://api.mailjet.com/v3.1/send";
+const MAILJET_TIMEOUT_MS = 15_000;
+const mailjetAuth =
   process.env.MJ_APIKEY_PUBLIC && process.env.MJ_APIKEY_PRIVATE
-    ? new Client({ apiKey: process.env.MJ_APIKEY_PUBLIC, apiSecret: process.env.MJ_APIKEY_PRIVATE })
+    ? `Basic ${Buffer.from(`${process.env.MJ_APIKEY_PUBLIC}:${process.env.MJ_APIKEY_PRIVATE}`).toString("base64")}`
     : null;
 // claim@ (not noreply@) — buyers can reply to arrange payment/shipping;
 // the reply lands in a real inbox via Cloudflare Email Routing, and the
@@ -51,7 +56,7 @@ export async function sendOrderResponseEmail(params: {
   gameTitle: string;
   items: OrderEmailItem[];
 }): Promise<{ sent: boolean }> {
-  if (!mailjet) {
+  if (!mailjetAuth) {
     console.error("MJ_APIKEY_PUBLIC/MJ_APIKEY_PRIVATE not configured — email not sent", params);
     return { sent: false };
   }
@@ -100,17 +105,28 @@ export async function sendOrderResponseEmail(params: {
   ].join("\n");
 
   try {
-    const request: SendEmailV3_1.Body = {
-      Messages: [
-        {
-          From: { Email: FROM_ADDRESS },
-          To: [{ Email: params.to }],
-          Subject: subject,
-          TextPart: body,
-        },
-      ],
-    };
-    await mailjet.post("send", { version: "v3.1" }).request(request);
+    const res = await fetch(MAILJET_SEND_URL, {
+      method: "POST",
+      headers: { Authorization: mailjetAuth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        Messages: [
+          {
+            From: { Email: FROM_ADDRESS },
+            To: [{ Email: params.to }],
+            Subject: subject,
+            TextPart: body,
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(MAILJET_TIMEOUT_MS),
+    });
+    // Mailjet answers 200 with a per-message Status; anything else
+    // (bad keys, rejected sender, malformed body) is a failed send.
+    const result = (await res.json().catch(() => null)) as { Messages?: Array<{ Status?: string }> } | null;
+    if (!res.ok || result?.Messages?.[0]?.Status !== "success") {
+      console.error("Mailjet rejected order-response email", res.status, JSON.stringify(result));
+      return { sent: false };
+    }
     return { sent: true };
   } catch (error) {
     console.error("Failed to send order-response email", error);
