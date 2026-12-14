@@ -450,10 +450,11 @@ org, using the `SNYK_TOKEN` repo secret. `tag-release` waits on it, so a
 release tag is only created when both scans pass. The same scans also
 run locally via the `.husky/pre-push` hook.
 
-- **Ignores live in the Snyk org, not in the repo.** A `.snyk` policy file
-  can't ignore Snyk Code findings, so false positives have to be marked
-  ignored in the Snyk web UI, on the `find-my-game-parts` project in that
-  org. The CLI and CI then honor them automatically.
+- **Where ignores live.** Dependency (`snyk test`) ignores live in the
+  repo's `.snyk` policy file, each with a reason and an expiry date. A
+  `.snyk` file can't ignore Snyk Code findings, so Code false positives
+  have to be marked ignored in the Snyk web UI, on the `find-my-game-parts`
+  project in that org. The CLI and CI then honor both automatically.
 - **Timeouts:** each scan step has a 5-minute timeout, and the job as a
   whole has 15 minutes. Snyk was pulled from CI once before after hanging
   indefinitely on a quota-exhausted account. A normal run takes about 25
