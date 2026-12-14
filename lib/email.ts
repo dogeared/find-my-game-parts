@@ -57,7 +57,7 @@ export async function sendOrderResponseEmail(params: {
   items: OrderEmailItem[];
 }): Promise<{ sent: boolean }> {
   if (!mailjetAuth) {
-    console.error("MJ_APIKEY_PUBLIC/MJ_APIKEY_PRIVATE not configured — email not sent", params);
+    console.error("MJ_APIKEY_PUBLIC/MJ_APIKEY_PRIVATE not configured — email not sent");
     return { sent: false };
   }
 
@@ -122,9 +122,17 @@ export async function sendOrderResponseEmail(params: {
     });
     // Mailjet answers 200 with a per-message Status; anything else
     // (bad keys, rejected sender, malformed body) is a failed send.
-    const result = (await res.json().catch(() => null)) as { Messages?: Array<{ Status?: string }> } | null;
+    const result = (await res.json().catch(() => null)) as {
+      Messages?: Array<{ Status?: string; Errors?: Array<{ ErrorCode?: string; ErrorIdentifier?: string }> }>;
+      ErrorIdentifier?: string;
+    } | null;
     if (!res.ok || result?.Messages?.[0]?.Status !== "success") {
-      console.error("Mailjet rejected order-response email", res.status, JSON.stringify(result));
+      // Codes only: Mailjet's error messages can echo the buyer's address.
+      const codes = [
+        result?.ErrorIdentifier,
+        ...(result?.Messages ?? []).flatMap((m) => (m.Errors ?? []).map((e) => `${e.ErrorCode}/${e.ErrorIdentifier}`)),
+      ].filter(Boolean);
+      console.error("Mailjet rejected order-response email", res.status, codes.join(", "));
       return { sent: false };
     }
     return { sent: true };

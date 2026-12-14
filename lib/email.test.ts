@@ -179,6 +179,34 @@ describe("sendOrderResponseEmail", () => {
     );
     expect(init.headers["Content-Type"]).toBe("application/json");
     expect(messageFrom(0).To).toEqual([{ Email: "buyer@example.com" }]);
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("logs Mailjet error codes but never the buyer's address", async () => {
+    request.mockResolvedValue(
+      mailjetReply(400, {
+        Messages: [
+          {
+            Status: "error",
+            Errors: [{ ErrorCode: "mj-0013", ErrorIdentifier: "id-1", ErrorMessage: '"buyer@example.com" is an invalid email address.' }],
+          },
+        ],
+      }),
+    );
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await sendOrderResponseEmail({
+      to: "buyer@example.com",
+      gameTitle: "Fate of the Fellowship",
+      items: [
+        { partDescription: "Rohan Stealth card", quantityRequested: 1, status: "AVAILABLE", price: "5.00" },
+      ],
+    });
+
+    const logged = JSON.stringify(errorSpy.mock.calls);
+    expect(logged).toContain("mj-0013/id-1");
+    expect(logged).not.toContain("buyer@example.com");
+    errorSpy.mockRestore();
   });
 
   it.each([
@@ -202,8 +230,11 @@ describe("sendOrderResponseEmail", () => {
     errorSpy.mockRestore();
   });
 
-  it("returns sent:false and logs without calling Mailjet when the send request rejects", async () => {
-    request.mockRejectedValue(new Error("network error"));
+  it.each([
+    ["a network error", new Error("network error")],
+    ["the 15s timeout", new DOMException("The operation was aborted due to timeout", "TimeoutError")],
+  ])("returns sent:false and logs when the send request rejects with %s", async (_label, err) => {
+    request.mockRejectedValue(err);
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const { sent } = await sendOrderResponseEmail({
