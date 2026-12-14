@@ -32,6 +32,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Buyers see "Claim window closed" instead of a past "Claim by" date.
 - The admin tabs wrap on narrow phones instead of scrolling sideways.
 
+### Security
+- Buyer emails now go straight to Mailjet's v3.1 send API with `fetch`
+  instead of the `node-mailjet` SDK. The SDK bundles its own copy of
+  axios 1.12.2, which carries three High and one Medium advisory and
+  can't be patched with an npm override. Removing it removes that axios.
+  A send also now counts as failed when Mailjet rejects the message
+  (bad keys, rejected sender), not only when the request errors, and it
+  times out after 15 seconds. Same `MJ_APIKEY_PUBLIC` and
+  `MJ_APIKEY_PRIVATE` env vars; no deploy change.
+- Two Medium advisories with no fixed release that this app can't reach
+  (next-auth's `withAuth` middleware, pg-protocol connection parameters)
+  are ignored in `.snyk` until 2027-03-13, with the reason recorded.
+
 ## [1.9.1] - 2026-11-10
 
 ### Changed
